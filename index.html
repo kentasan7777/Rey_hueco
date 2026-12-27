@@ -601,7 +601,7 @@ if(fp){C.position.set(p.x,p.y+1.75,p.z);C.lookAt(p.x+c.x*cp*4,p.y+1.75-sp*4,p.z+
 if(water){const a=water.geometry.attributes.position;for(let i=0;i<a.count;i++){const x=a.getX(i),y=a.getY(i);a.setZ(i,Math.sin(y*1.3+t/350+x)*.09+Math.sin(x*2+y*.6-t/500)*.07)}a.needsUpdate=true;ripple.offset.y=t/4000}
 sky.position.copy(C.position);sky.material.uniforms.t.value=t/1000;if(motes){const v=[Math.sin(t/1500)*.6,-(t/900%5),t/700%5][world];motes.position.y=v;motes.material.size=[.14,.2,.11][world]}
 $('hp').style.width=Math.max(0,s.hp/(s.max||100)*100)+'%';$('st').style.width=Math.max(0,s.st)+'%';$('info').textContent=`${NAMES[world]}. Pociones ${s.pot}. Caídos ${kills}. Nv ${s.lvl||1} (${s.xp||0}/${need()} XP). Oro ${s.gold||0}${s.key?'. Llave':''}${s.drunk>0?'. Ebrio '+Math.ceil(s.drunk)+' s':''}`;
-npcUI();hotbar();sun.position.set(p.x+24,48,p.z+20);sun.target.position.copy(p);if(shake>0){shake-=dt;C.position.x+=rnd(-shake,shake);C.position.y+=rnd(-shake,shake)}R.setRenderTarget(rt);R.render(S,C);R.setRenderTarget(null);R.render(PS,PC);requestAnimationFrame(loop)}
+npcUI();hotbar();sun.position.set(p.x+24,48,p.z+20);sun.target.position.copy(p);if(shake>0){shake-=dt;C.position.x+=rnd(-shake,shake);C.position.y+=rnd(-shake,shake)}R.setRenderTarget(rt);const soltar=pegarBrazos();R.render(S,C);soltar();R.setRenderTarget(null);R.render(PS,PC);requestAnimationFrame(loop)}
 // Controles (con la pantalla vertical, el juego se gira y los toques también)
 const loc=e=>rot?[e.clientY,innerWidth-e.clientX]:[e.clientX,e.clientY];
 const press=(id,fn)=>$(id).addEventListener('pointerdown',e=>{e.preventDefault();fn()});
@@ -1029,17 +1029,26 @@ const NET={role:'',ws:null,id:Math.random().toString(36).slice(2,8),seed:0,peers
 const envia=o=>NET.ws&&NET.ws.readyState==1&&NET.ws.send(JSON.stringify(o));
 const semilla=a=>()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 const enterN=enter;enter=n=>{const real=Math.random;if(NET.role)Math.random=semilla(NET.seed+n);try{enterN(n)}finally{Math.random=real}foes.forEach((e,i)=>e.nid=i);NET.next=foes.length;NET.dead.clear()};
-function conectar(rol){if(!location.protocol.startsWith('http'))return open('Multijugador','En el PC host ejecuta npm install y npm start, y abre http://localhost:8080. Los demás abren la dirección que muestra la consola.',[['Volver',start]]);
-NET.ws&&NET.ws.close();NET.role=rol;NET.seed=rol=='host'?1+Math.random()*1e9|0:0;const ws=NET.ws=new WebSocket('ws://'+location.host+'/ws');
-ws.onmessage=ev=>recibe(JSON.parse(ev.data));ws.onerror=()=>open('Multijugador','No se pudo conectar. Abre el juego desde la dirección del servidor (npm start), no desde GitHub Pages.',[['Volver',start]]);
-if(rol=='host')open('Eres el host','Tus amigos, en la misma Wi-Fi, abren en Chrome:<br><b>http://__LAN_IP__</b><br>y eligen Multijugador, Unirse.',[['Elegir personaje',elegir]]);
-else open('Buscando al host','Esperando a que el host entre en la partida…',[['Cancelar',()=>{ws.close();NET.role='';start()}]])}
+function salir(){NET.role='';NET.ws&&NET.ws.close();NET.ws=null;window.Android&&Android.parar();start()}
+function abrir(dir){const ws=NET.ws=new WebSocket('ws://'+dir+'/ws');ws.onmessage=ev=>NET.ws===ws&&recibe(JSON.parse(ev.data));
+ws.onclose=()=>{if(NET.ws===ws&&NET.role)open('Multijugador','Se perdió la conexión.',[['Volver',salir]])}}
+function conectar(rol){const app=window.Android;if(!app&&!location.protocol.startsWith('http'))return open('Multijugador','Usa la app o ejecuta npm start.',[['Volver',start]]);
+if(NET.ws){const v=NET.ws;NET.ws=null;v.close()}for(const id in NET.peers){S.remove(NET.peers[id].m.g);delete NET.peers[id]}NET.snap=null;NET.role=rol;NET.seed=rol=='host'?1+Math.random()*1e9|0:0;
+if(rol=='host'){let ip='';if(app){ip=app.crear();if(!ip)return open('Multijugador','No se pudo crear la partida.',[['Volver',salir]]);abrir('127.0.0.1:8080')}else abrir(location.host);
+open('Eres el host',app?'Tus amigos entran en la misma Wi-Fi o en tu zona Wi-Fi y tocan Multijugador, Unirse.<br>Tu IP: <b>'+ip+'</b>':'Tus amigos abren <b>http://__LAN_IP__</b> y tocan Unirse.',[['Elegir personaje',elegir],['Cancelar',salir]])}
+else{open('Buscando al host','Conecta a la misma Wi-Fi o a la zona Wi-Fi del host.',[['Cancelar',salir]]);if(!app)return abrir(location.host);
+window.hallado=ip=>{if(NET.role!='join')return;if(ip)return abrir(ip+':8080');open('No encontré la partida','Comprueba que el host ya tocó Crear partida.',[['Buscar otra vez',()=>conectar('join')],['Escribir IP del host',()=>{const x=prompt('IP del host');x&&abrir(x.trim()+':8080')}],['Cancelar',salir]])};app.buscar()}}
+// Los brazos cuelgan del cuerpo: al dibujar siguen el giro del torso para que los hombros no se separen
+const pivote=new V(0,.8,0);
+function pegarBrazos(){const vuelta=[],pegar=(m,izq)=>{const t=m&&m.torso;if(!t||!m.arm)return;for(const o of[m.arm,izq,m.sh]){if(!o)continue;vuelta.push([o,o.position.clone(),o.quaternion.clone()]);o.position.sub(pivote).applyQuaternion(t.quaternion).add(t.position);o.quaternion.premultiply(t.quaternion)}};
+if(!fp)pegar(P,armL);for(const e of foes)pegar(e.m);for(const a of allies)pegar(a.m);for(const id in NET.peers)pegar(NET.peers[id].m,NET.peers[id].m.al);
+return()=>{for(const[o,p,q]of vuelta){o.position.copy(p);o.quaternion.copy(q)}}}
 // Lista de jugadores a los que puede atacar el host (él mismo y sus compañeros)
 function jugadores(){const l=[{id:null,pos:P.g.position}];if(NET.role=='host')for(const id in NET.peers){const p=NET.peers[id];if(p.d.w==world)l.push({id,pos:p.m.g.position})}return l}
 function objetivo(q){let best,min=Infinity;for(const o of jugadores()){const d=Math.hypot(o.pos.x-q.x,o.pos.z-q.z);if(d<min){min=d;best=o}}return best}
 function danar(o,e){o.id?envia({t:'dano',id:o.id,n:e.nid}):hurt(e)}
 // Modelo de un compañero: mismo cuerpo y equipo que ve él
-function companero(c){const m=fighter0(0xe8dcc0,'skel'),al=new THREE.Group(),el=new THREE.Group();al.position.set(.42,1.35,0);el.position.set(0,-.3,0);al.add(el);m.arm.parent.add(al);
+function companero(c){const m=fighter0(0xe8dcc0,'skel'),al=new THREE.Group(),el=new THREE.Group();al.position.set(.42,1.35,0);el.position.set(0,-.3,0);al.add(el);m.arm.parent.add(al);m.al=al;
 for(const o of m.sh.children.filter(o=>o.isMesh))m.sh.remove(o);
 for(const[de,a]of[[m.arm,al],[m.elbow,el]])for(const o of de.children.filter(o=>o.isMesh)){const k=o.clone();k.scale.x*=-1;k.position.x*=-1;a.add(k)}
 if(c=='lobo'||c=='vampiro'){const huesos=[];m.g.traverse(o=>o.isMesh&&huesos.push(o));huesos.forEach(o=>o.visible=false);bodySkin(c,m,al,el)}return m}
