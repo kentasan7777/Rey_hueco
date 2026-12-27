@@ -1,0 +1,112 @@
+name: Crear APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Preparar proyecto Android
+        run: |
+          M=android/app/src/main
+          mkdir -p $M/assets $M/java/com/reyhueco $M/res/drawable
+
+          # Juego con Three.js incluido (funciona sin internet)
+          URL=https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js
+          curl -fsSL $URL -o $M/assets/three.min.js
+          sed -e "s|$URL|three.min.js|" -e 's|</style>|#fs{display:none!important}</style>|' index.html > $M/assets/index.html
+
+          # Icono recortado de la portada
+          convert portada.png -crop 520x520+670+90 +repage -resize 192x192 $M/res/drawable/icon.png
+
+          cat > android/settings.gradle <<'END'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          END
+
+          cat > android/build.gradle <<'END'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          END
+
+          cat > android/app/build.gradle <<'END'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.reyhueco'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.reyhueco'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          END
+
+          cat > $M/AndroidManifest.xml <<'END'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.VIBRATE"/>
+            <application android:label="Rey Hueco" android:icon="@drawable/icon"
+                android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+              <activity android:name=".MainActivity" android:exported="true"
+                  android:screenOrientation="sensorLandscape"
+                  android:configChanges="orientation|screenSize|keyboardHidden">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          END
+
+          cat > $M/java/com/reyhueco/MainActivity.java <<'END'
+          package com.reyhueco;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.view.WindowManager;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+
+          public class MainActivity extends Activity {
+              private WebView web;
+              @Override protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  web = new WebView(this);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setAllowFileAccess(true);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+                  web.setWebChromeClient(new WebChromeClient());
+                  setContentView(web);
+                  web.loadUrl("file:///android_asset/index.html");
+              }
+              @Override public void onWindowFocusChanged(boolean focus) {
+                  super.onWindowFocusChanged(focus);
+                  if (focus) getWindow().getDecorView().setSystemUiVisibility(5894);
+              }
+              @Override protected void onPause() { super.onPause(); web.onPause(); }
+              @Override protected void onResume() { super.onResume(); web.onResume(); }
+          }
+          END
+      - name: Compilar
+        run: gradle -p android assembleDebug
+      - name: Publicar APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk ReyHueco.apk
+          gh release create apk-${{ github.run_number }} ReyHueco.apk --title "Rey Hueco ${{ github.run_number }}" --notes "APK para Android"
