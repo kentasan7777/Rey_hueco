@@ -26,7 +26,7 @@ jobs:
           sed -e "s|$URL|three.min.js|" -e 's|</style>|#fs{display:none!important}</style>|' index.html > $M/assets/index.html
 
           # Icono recortado de la portada
-          convert portada.png -crop 520x520+670+90 +repage -resize 192x192 $M/res/drawable/icon.png
+          sudo apt-get update && sudo apt-get install -y imagemagick && convert portada.png -crop 520x520+670+90 +repage -resize 192x192 $M/res/drawable/icon.png
 
           cat > android/settings.gradle <<'END'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
