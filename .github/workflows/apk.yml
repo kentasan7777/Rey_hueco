@@ -45,7 +45,7 @@ jobs:
               compileSdk 34
               defaultConfig {
                   applicationId 'com.reyhueco'
-                  minSdk 24
+                  minSdk 26
                   targetSdk 34
                   versionCode 1
                   versionName '1.0'
@@ -56,7 +56,11 @@ jobs:
           cat > $M/AndroidManifest.xml <<'END'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.VIBRATE"/>
-            <application android:label="Rey Hueco" android:icon="@drawable/icon"
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+            <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+            <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
+            <application android:label="Rey Hueco" android:icon="@drawable/icon" android:usesCleartextTraffic="true"
                 android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
               <activity android:name=".MainActivity" android:exported="true"
                   android:screenOrientation="sensorLandscape"
@@ -70,9 +74,150 @@ jobs:
           </manifest>
           END
 
+          cat > $M/java/com/reyhueco/Red.java <<'END'
+          package com.reyhueco;
+          import java.io.*;
+          import java.net.*;
+          import java.security.MessageDigest;
+          import java.util.*;
+          import java.util.concurrent.CopyOnWriteArrayList;
+
+          // Servidor de la partida (WebSocket) y busqueda automatica en la red local
+          public class Red {
+              private ServerSocket server;
+              private DatagramSocket beacon;
+              private final List<Socket> clients = new CopyOnWriteArrayList<>();
+
+              public synchronized boolean host() {
+                  stop();
+                  try {
+                      ServerSocket s = new ServerSocket();
+                      s.setReuseAddress(true);
+                      s.bind(new InetSocketAddress(8080));
+                      server = s;
+                      DatagramSocket d = new DatagramSocket(null);
+                      d.setReuseAddress(true);
+                      d.bind(new InetSocketAddress(8888));
+                      beacon = d;
+                      new Thread(() -> {
+                          try { while (true) { Socket c = s.accept(); new Thread(() -> serve(c)).start(); } }
+                          catch (IOException e) { }
+                      }).start();
+                      new Thread(() -> {
+                          try {
+                              while (true) {
+                                  DatagramPacket p = new DatagramPacket(new byte[32], 32);
+                                  d.receive(p);
+                                  if (new String(p.getData(), 0, p.getLength()).equals("REYHUECO?"))
+                                      d.send(new DatagramPacket("REYHUECO!".getBytes(), 9, p.getSocketAddress()));
+                              }
+                          } catch (IOException e) { }
+                      }).start();
+                      return true;
+                  } catch (IOException e) { stop(); return false; }
+              }
+
+              public synchronized void stop() {
+                  try { if (server != null) server.close(); } catch (IOException e) { }
+                  if (beacon != null) beacon.close();
+                  for (Socket c : clients) try { c.close(); } catch (IOException e) { }
+                  clients.clear();
+              }
+
+              public static String ips() {
+                  StringBuilder out = new StringBuilder();
+                  try {
+                      for (NetworkInterface n : Collections.list(NetworkInterface.getNetworkInterfaces()))
+                          for (InetAddress a : Collections.list(n.getInetAddresses()))
+                              if (a instanceof Inet4Address && a.isSiteLocalAddress())
+                                  out.append(out.length() > 0 ? " o " : "").append(a.getHostAddress());
+                  } catch (IOException e) { }
+                  return out.length() > 0 ? out.toString() : "desconocida";
+              }
+
+              public static String find() {
+                  try (DatagramSocket s = new DatagramSocket()) {
+                      s.setBroadcast(true);
+                      s.setSoTimeout(700);
+                      byte[] q = "REYHUECO?".getBytes();
+                      for (int i = 0; i < 8; i++) {
+                          List<InetAddress> to = new ArrayList<>();
+                          to.add(InetAddress.getByName("255.255.255.255"));
+                          for (NetworkInterface n : Collections.list(NetworkInterface.getNetworkInterfaces()))
+                              for (InterfaceAddress a : n.getInterfaceAddresses())
+                                  if (a.getBroadcast() != null) to.add(a.getBroadcast());
+                          for (InetAddress a : to)
+                              try { s.send(new DatagramPacket(q, q.length, a, 8888)); } catch (IOException e) { }
+                          try {
+                              DatagramPacket p = new DatagramPacket(new byte[32], 32);
+                              s.receive(p);
+                              if (new String(p.getData(), 0, p.getLength()).equals("REYHUECO!"))
+                                  return p.getAddress().getHostAddress();
+                          } catch (SocketTimeoutException e) { }
+                      }
+                  } catch (IOException e) { }
+                  return "";
+              }
+
+              private void serve(Socket c) {
+                  try {
+                      c.setTcpNoDelay(true);
+                      DataInputStream in = new DataInputStream(new BufferedInputStream(c.getInputStream()));
+                      String key = null, line;
+                      while ((line = in.readLine()) != null && !line.isEmpty())
+                          if (line.toLowerCase(Locale.ROOT).startsWith("sec-websocket-key:")) key = line.substring(18).trim();
+                      if (key == null) return;
+                      String accept = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-1")
+                          .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes("UTF-8")));
+                      c.getOutputStream().write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n").getBytes("UTF-8"));
+                      clients.add(c);
+                      while (true) {
+                          int op = in.readUnsignedByte() & 15, b = in.readUnsignedByte();
+                          long len = b & 127;
+                          if (len == 126) len = in.readUnsignedShort();
+                          else if (len == 127) len = in.readLong();
+                          if (len < 0 || len > 1000000) return;
+                          byte[] mask = new byte[4], data = new byte[(int) len];
+                          if ((b & 128) != 0) in.readFully(mask);
+                          in.readFully(data);
+                          for (int i = 0; i < data.length; i++) data[i] ^= mask[i % 4];
+                          if (op == 8) return;
+                          if (op == 9) send(c, 10, data);
+                          if (op == 1) for (Socket o : clients) if (o != c) send(o, 1, data);
+                      }
+                  } catch (Exception e) {
+                  } finally {
+                      clients.remove(c);
+                      try { c.close(); } catch (IOException e) { }
+                  }
+              }
+
+              private static void send(Socket c, int op, byte[] data) {
+                  try {
+                      synchronized (c) {
+                          ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                          DataOutputStream out = new DataOutputStream(buf);
+                          out.write(128 | op);
+                          if (data.length < 126) out.write(data.length);
+                          else if (data.length < 65536) { out.write(126); out.writeShort(data.length); }
+                          else { out.write(127); out.writeLong(data.length); }
+                          out.write(data);
+                          c.getOutputStream().write(buf.toByteArray());
+                      }
+                  } catch (IOException e) { }
+              }
+          }
+          END
+
           cat > $M/java/com/reyhueco/MainActivity.java <<'END'
           package com.reyhueco;
           import android.app.Activity;
+          import android.content.Context;
+          import android.net.ConnectivityManager;
+          import android.net.Network;
+          import android.net.NetworkCapabilities;
+          import android.net.wifi.WifiManager;
+          import android.webkit.JavascriptInterface;
           import android.os.Bundle;
           import android.view.WindowManager;
           import android.webkit.WebChromeClient;
@@ -81,6 +226,41 @@ jobs:
 
           public class MainActivity extends Activity {
               private WebView web;
+              private final Red red = new Red();
+              private WifiManager.MulticastLock lock;
+
+              // Sin internet Android puede preferir los datos moviles: se fuerza la Wi-Fi
+              private void usarWifi(boolean si) {
+                  ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+                  Network wifi = null;
+                  if (si) for (Network n : cm.getAllNetworks()) {
+                      NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                      if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) wifi = n;
+                  }
+                  cm.bindProcessToNetwork(wifi);
+              }
+
+              class Puente {
+                  @JavascriptInterface public String crear() {
+                      usarWifi(false);
+                      return red.host() ? Red.ips() : "";
+                  }
+                  @JavascriptInterface public void buscar() {
+                      usarWifi(true);
+                      new Thread(() -> {
+                          String ip = Red.find();
+                          web.post(() -> web.evaluateJavascript("window.hallado&&hallado('" + ip + "')", null));
+                      }).start();
+                  }
+                  @JavascriptInterface public void parar() { red.stop(); usarWifi(false); }
+              }
+
+              @Override protected void onDestroy() {
+                  red.stop();
+                  if (lock != null && lock.isHeld()) lock.release();
+                  super.onDestroy();
+              }
+
               @Override protected void onCreate(Bundle state) {
                   super.onCreate(state);
                   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -91,6 +271,10 @@ jobs:
                   s.setAllowFileAccess(true);
                   s.setMediaPlaybackRequiresUserGesture(false);
                   web.setWebChromeClient(new WebChromeClient());
+                  web.addJavascriptInterface(new Puente(), "Android");
+                  WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                  lock = wm.createMulticastLock("reyhueco");
+                  lock.acquire();
                   setContentView(web);
                   web.loadUrl("file:///android_asset/index.html");
               }
