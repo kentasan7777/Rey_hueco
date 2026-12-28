@@ -115,7 +115,7 @@ const y=m.getContext('2d');y.imageSmoothingEnabled=false;y.drawImage(adoquin.ima
 const traza=(w,estilo)=>{x.lineWidth=w*2048/240;x.strokeStyle=estilo;for(const r of rutas){x.beginPath();r.forEach(([a,b],i)=>x[i?'lineTo':'moveTo']((a+120)*2048/240,(b+120)*2048/240));x.stroke()}};
 traza(3.6,'#4a423a');traza(3,x.createPattern(m,'repeat'));if(rio)x.clearRect(130.8*2048/240,0,10.4*2048/240,2048);
 t=sendas[rio]=new THREE.CanvasTexture(c);t.retro=true;t.magFilter=t.minFilter=THREE.NearestFilter}
-const q=mesh(W,new THREE.PlaneGeometry(240,240),color,0,.02,0);q.rotation.x=-1.5708;suelo(q,t);q.material.alphaTest=.5;q.castShadow=false}
+const q=mesh(W,new THREE.PlaneGeometry(240,240,120,120),color,0,.035,0);q.rotation.x=-1.5708;suelo(q,t);q.material.alphaTest=.5;q.castShadow=false;Object.assign(q.material,{polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-8})}
 let luces=[],halos=[];function buildWorld(n){W&&S.remove(W);W=new THREE.Group();S.add(W);walls=[];water=null;
 const[sk,cesped,leaf,blade]=[[0x0a1242,0x1f4248,0x2858b0,0x3f8a90],[0x7fb0c0,0x3f6a2a,0x2f7a30,0x6aa040],[0x8a6a50,0x6a5440,0x4a3020,0x9a8050]][n];
 S.background.set(sk);S.fog.color.set(sk);const U=sky.material.uniforms;U.a.value.set(sk);U.b.value.set([0x02031a,0x2a70d0,0x3a2050][n]);U.n.value.set([0x3a6ae0,0xffffff,0xff9a50][n]);U.st.value=n==1?0:1;U.w.value=n;S.fog.near=[30,55,20][n];S.fog.far=[220,320,170][n];hemi.color.set([0x6f8cff,0xfff0d0,0xffa070][n]);sun.color.set([0x9fc4ff,0xfff2c0,0xff7030][n]);
@@ -1622,6 +1622,9 @@ keyDrop=e=>{e.ring&&S.remove(e.ring);if(!e.mini)return;if(dentro)hecha[world]=tr
 const enterZ=enter;enter=n=>{salir();BX=BZ=0;CAMPO.x=-8;CAMPO.z=-4;hecha[n]=false;s.frag=0;enterZ(n);const azar=Math.random;if(NET.role)Math.random=semilla(NET.seed*7+n+1);try{adornar()}finally{Math.random=azar}cortados=[];hog=null;arboles.forEach((a,i)=>a.id=i)};
 const newZ=newRun;newRun=()=>{s.wood=0;newZ()};
 acc.onclick=()=>run&&accion&&accion();
+// --- ruta de progresión: sur, cripta, noroeste y altar ---
+const faro=new THREE.Mesh(new THREE.CylinderGeometry(.5,.9,40,8,1,true),new THREE.MeshBasicMaterial({color:0xffd060,transparent:true,opacity:.28,blending:THREE.AdditiveBlending,depthWrite:false,fog:false,side:2}));faro.visible=false;S.add(faro);
+function siguiente(m){const sur=m.find(([x,z])=>z>20&&x<0);if(sur)return sur;if(!hecha[world]&&(s.frag||0)<2)return[CRIPTA.x,CRIPTA.z];return m.find(([x,z])=>z<-20&&x<0)||m[0]}
 // --- multijugador ---
 var cortados=[],hog=null;let pide=0;
 function pedir(on){NET.role=='join'?envia({t:'cripta',on}):on?entrar():salir()}
@@ -1647,10 +1650,10 @@ if(d(CRIPTA.x,CRIPTA.z)<4){t='Entrar a la cripta';accion=()=>pedir(1)}
 else if(a){t=`Talar árbol (${a.n}/3)`;accion=()=>{if(T-(a.u||0)<.5)return;a.u=T;noise(.12,500,.6,'lowpass');a.g.rotation.z=.07;setTimeout(()=>a.g.rotation.z=0,120);if(++a.n>=3){W.remove(a.g);walls.splice(walls.indexOf(a.w),1);arboles.splice(arboles.indexOf(a),1);s.wood=(s.wood||0)+2;cortados.push(a.id);envia({t:'talar',id:a.id,w:world});say('+2 de madera')}}}
 else if(r){t=`Encender hoguera (madera ${s.wood||0}/6)`;accion=()=>{if((s.wood||0)<6)return say('Tala árboles para juntar 6 de madera');s.wood-=6;mudar(...r);hog=r;envia({t:'hoguera',r,w:world});say('El gato mercader llega a tu hoguera')}}}}
 acc.style.display=t?'block':'none';if(acc.textContent!=t)acc.textContent=t;
-rumbo.style.display=run&&altar&&!dentro?'block':'none';rumbo.style.top=s.drunk>0?'96px':'52px';
+rumbo.style.display=run&&altar&&!dentro?'block':'none';rumbo.style.top=s.drunk>0?'96px':'52px';faro.visible=false;
 if(run&&altar){const m=foes.filter(e=>e.mini).map(e=>[e.g.position.x,e.g.position.z]);if(!hecha[world])m.push([CRIPTA.x,CRIPTA.z]);
-const [x,z]=s.key||boss||world<s.unlocked||!m.length?[altar.x,altar.z]:m.sort((a,b)=>d(...a)-d(...b))[0],g=(yaw-Math.atan2(x-p.x,z-p.z))*57.3;
-const h=`<i style="transform:rotate(${g|0}deg)">↑</i> ${s.key||boss||world<s.unlocked?'Altar':'Fragmentos '+(s.frag||0)+'/3'}, ${d(x,z)|0} m. Madera ${s.wood||0}`;if(rumbo.dataset.h!=h)rumbo.innerHTML=rumbo.dataset.h=h}
+const [x,z]=s.key||boss||world<s.unlocked||!m.length?[altar.x,altar.z]:siguiente(m),g=(yaw-Math.atan2(x-p.x,z-p.z))*57.3;
+const h=`<i style="transform:rotate(${g|0}deg)">↑</i> ${s.key||boss||world<s.unlocked?'Altar':'Fragmentos '+(s.frag||0)+'/3'}, ${d(x,z)|0} m. Madera ${s.wood||0}`;if(rumbo.dataset.h!=h)rumbo.innerHTML=rumbo.dataset.h=h;faro.visible=true;faro.position.set(x,20,z)}
 requestAnimationFrame(ver)})()}
 </script>
 <style>
