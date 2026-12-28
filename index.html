@@ -625,7 +625,7 @@ const keep=()=>{try{localStorage.setItem('rey-hueco-cfg',JSON.stringify(CFG))}ca
 // Sonido sintetizado (no necesita archivos)
 let AC,gMus,gSfx,beat=0,next=0;
 const vol=()=>{if(AC){gMus.gain.value=CFG.mus/10*.5;gSfx.gain.value=CFG.sfx/10*.7}};
-function audio(){if(!AC){const A=window.AudioContext||window.webkitAudioContext;if(!A)return;AC=new A();gMus=AC.createGain();gSfx=AC.createGain();gMus.connect(AC.destination);gSfx.connect(AC.destination);vol();next=AC.currentTime;setInterval(music,100)}AC.state=='suspended'&&AC.resume()}
+function audio(){if(!AC){const A=window.AudioContext||window.webkitAudioContext;if(!A)return;AC=new A({latencyHint:'balanced'});gMus=AC.createGain();gSfx=AC.createGain();gMus.connect(AC.destination);gSfx.connect(AC.destination);vol();next=AC.currentTime;setInterval(music,100)}AC.state=='suspended'&&AC.resume()}
 addEventListener('pointerdown',audio,true);addEventListener('keydown',audio,true);
 function tone(f,d,type='square',v=.3,out=gSfx,t,end){if(!AC)return;t=t||AC.currentTime;const o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.setValueAtTime(f,t);end&&o.frequency.exponentialRampToValueAtTime(end,t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(out);o.start(t);o.stop(t+d)}
 const TUNE=[[57,60,64,60,55,59,62,59],[53,57,60,64,55,59,62,65],[50,53,56,53,49,53,56,59]],hz=n=>440*2**((n-69)/12);
@@ -688,12 +688,34 @@ const _=null,SONG=[{bpm:66,root:62,wave:'sine',dur:1.8,mel:[0,_,7,_,10,_,9,_,5,_
 {bpm:128,root:67,wave:'square',dur:.28,mel:[0,_,4,7,12,_,11,9,7,_,9,7,4,_,2,_,5,_,9,12,14,_,12,9,11,9,7,11,12,_,_,_],bass:[0,0,5,7]},
 {bpm:96,root:64,wave:'triangle',dur:.5,mel:[0,1,4,_,5,4,1,0,4,_,5,7,8,7,5,4,7,8,11,12,_,11,8,7,5,4,1,4,0,_,_,_],bass:[0,0,1,0]}];
 let echo;
-function music(){const w=world||0,S_=SONG[w],step=30/S_.bpm;if(!echo){echo=AC.createDelay(1);echo.delayTime.value=.36;const f=AC.createGain();f.gain.value=.35;echo.connect(f);f.connect(echo);echo.connect(gMus)}
-next=Math.max(next,AC.currentTime);while(next<AC.currentTime+.3){const i=beat%32,n=S_.mel[i],base=S_.root+S_.bass[i>>3];
-if(n!==_){tone(hz(S_.root+n),S_.dur,S_.wave,w==1?.09:.22,gMus,next);w!=1&&tone(hz(S_.root+n),S_.dur,S_.wave,.1,echo,next);w==2&&tone(hz(S_.root+n)*1.012,S_.dur,'sine',.08,gMus,next)}
-if(w==0){i%8||[0,7,15].forEach(q=>tone(hz(base-12+q),step*8,'sine',.16,gMus,next));i%11==5&&tone(hz(S_.root+24+[0,3,7][beat%3]),1.2,'sine',.05,echo,next)}
-if(w==1){i%2||tone(hz(base-24+(i%4?7:0)),.22,'triangle',.5,gMus,next);i%4==0&&tone(130,.12,'sine',.5,gMus,next,45);i%4==2&&noise(.1,1800,.25,'bandpass',0,next,gMus);noise(.03,7000,.08,'highpass',0,next,gMus)}
-if(w==2){i%8||tone(hz(base-24),step*8,'sawtooth',.07,gMus,next);[0,3,6].includes(i%8)&&tone(110,.18,'sine',.6,gMus,next,60);[2,4,5,7].includes(i%8)&&noise(.05,i%8==4?2500:4500,.22,'bandpass',0,next,gMus)}
+// Mezcla: compresor, reverberación y eco para la música
+let bus,rev;
+function mezcla(){bus=AC.createGain();bus.gain.value=.6;bus.connect(gMus);
+echo=AC.createDelay(1);echo.delayTime.value=.36;const f=AC.createGain();f.gain.value=.25;echo.connect(f);f.connect(echo);echo.connect(bus)}
+// Nota con ataque y caída suaves, dos osciladores desafinados y filtro
+function voz(n,t,d,{wave='triangle',v=.15,a=.02,cut=3000,eco=0}={}){
+const o=AC.createOscillator(),g=AC.createGain(),fin=t+d;o.type=wave;o.frequency.value=hz(n);
+g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+Math.min(a,d*.5));g.gain.setTargetAtTime(0,t+d*.5,d*.1);g.gain.linearRampToValueAtTime(0,fin);
+let f;if(wave=='sawtooth'||wave=='square'){f=AC.createBiquadFilter();f.type='lowpass';f.frequency.value=cut*.7;o.connect(f);f.connect(g)}else o.connect(g);
+g.connect(bus);let s;if(eco){s=AC.createGain();s.gain.value=eco;g.connect(s);s.connect(echo)}
+o.onended=()=>{o.disconnect();f&&f.disconnect();g.disconnect();s&&s.disconnect()};o.start(t);o.stop(fin+.02)}
+function music(){const w=world||0,S_=SONG[w],step=30/S_.bpm;if(!bus)mezcla();
+next=Math.max(next,AC.currentTime+.05);while(next<AC.currentTime+.6){
+const i=beat%32,bar=i>>3,sec=(beat>>5)%4,t=next,base=S_.root+S_.bass[bar],acorde=w==0&&bar==0?[0,3,7]:[0,4,7];
+// Secciones: 0 introducción, 1 tema, 2 variación, 3 respiro
+const m=S_.mel[sec==2?(i+16)%32:i];
+if(i%8==0){for(const q of acorde)voz(base-12+q,t,step*8.5,{wave:'sawtooth',v:w==1?.022:.03,a:step*2,cut:w==0?900:1400,det:9,wet:.6});
+voz(base-24,t,step*7,{wave:'sine',v:.22,a:.05,det:0,wet:.1})}
+if(m!==_&&!(sec==3&&i%2)){const n=S_.root+m;
+if(w==0)voz(n+12,t,2.2,{wave:'sine',v:.11,a:.02,eco:.5,wet:.7});
+if(w==1)voz(n,t,.34,{wave:'square',v:.05,cut:2600,eco:.25,vib:6});
+if(w==2)voz(n,t,.6,{wave:'sawtooth',v:.07,a:.04,cut:2200,eco:.3,vib:14});
+if(sec==2)voz(n+(w==1?12:-12),t,.5,{v:.04,wet:.5})}
+// Arpegio que acompaña la variación
+if(sec==2||(w==0&&sec==1&&i%2==0))voz(base+acorde[i%3]+(i%8>3?12:0),t,.3,{v:.035,det:0,eco:.4});
+if(w==1&&sec){if(i%2==0)voz(base-24+(i%4?7:0),t,.25,{v:.2,cut:900,det:0,wet:0});
+if(i%4==0)tone(140,.16,'sine',.6,bus,t,45);if(i%4==2)noise(.12,1800,.22,'bandpass',0,t,bus);0}
+if(w==2&&sec){if([0,3,6].includes(i%8))tone(110,.2,'sine',.6,bus,t,55);if([2,4,5,7].includes(i%8))noise(.06,i%8==4?2500:4500,.2,'bandpass',0,t,bus)}
 beat++;next+=step}}
 // Hombres perro en el último mundo
 const fighter0=fighter,addFoe0=addFoe;
