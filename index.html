@@ -1283,7 +1283,8 @@ const REJ={mapa:new Map(),de:null,largo:0,hecho:0,nada:[]};
 function cerca(px,pz){const t=performance.now();if(REJ.de!==walls||REJ.largo!==walls.length||t-REJ.hecho>1000){REJ.de=walls;REJ.largo=walls.length;REJ.hecho=t;REJ.mapa.clear();
 for(const w of walls){const[x,z,hw,hd]=w;for(let i=Math.floor((x-hw-1.5)/8);i<=Math.floor((x+hw+1.5)/8);i++)for(let j=Math.floor((z-hd-1.5)/8);j<=Math.floor((z+hd+1.5)/8);j++){const k=i*1000+j;let l=REJ.mapa.get(k);l||REJ.mapa.set(k,l=[]);l.push(w)}}}
 return REJ.mapa.get(Math.floor(px/8)*1000+Math.floor(pz/8))||REJ.nada}
-function chocar(p,r,dt){for(const[x,z,hw,hd]of cerca(p.x,p.z)){const dx=p.x-x,dz=p.z-z,ox=hw+r-Math.abs(dx),oz=hd+r-Math.abs(dz);if(ox<=0||oz<=0)continue;
+function menudo(w){return w[5]<=1.5&&Math.max(w[2],w[3])<=2.2}
+function chocar(p,r,dt){for(const w of cerca(p.x,p.z)){if(menudo(w))continue;const[x,z,hw,hd]=w;const dx=p.x-x,dz=p.z-z,ox=hw+r-Math.abs(dx),oz=hd+r-Math.abs(dz);if(ox<=0||oz<=0)continue;
 if(ox<oz){p.x+=(Math.sign(dx)||1)*ox;p.z+=(Math.sign(dz)||1)*dt*2.5}else{p.z+=(Math.sign(dz)||1)*oz;p.x+=(Math.sign(dx)||1)*dt*2.5}}}
 const stepC=step;step=dt=>{stepC(dt);for(const e of foes)if(e.boss||Math.abs(e.g.position.x-P.g.position.x)+Math.abs(e.g.position.z-P.g.position.z)<60)chocar(e.g.position,e.boss?.7:e.mini?.3:0,dt);for(const a of allies)chocar(a.m.g.position,0,dt)};
 // ===== Multijugador LAN =====
@@ -1943,7 +1944,7 @@ const k=Math.min((M.clientWidth-12)/830,(M.clientHeight-12)/370,1.6);mo.style.tr
 const ve=(a,b)=>{const dx=b.x-a.x,dz=b.z-a.z;const mx=(a.x+b.x)/2,mz=(a.z+b.z)/2,ax=Math.abs(dx)/2,az=Math.abs(dz)/2;for(const[x,z,hw,hd]of altos()){if(Math.abs(x-mx)>ax+hw||Math.abs(z-mz)>az+hd)continue;let t0=0,t1=1;for(const[o,v,c,h]of[[a.x,dx,x,hw-.2],[a.z,dz,z,hd-.2]]){if(Math.abs(v)<1e-6){if(Math.abs(o-c)>h)t1=-1;continue}const u=(c-h-o)/v,q=(c+h-o)/v;t0=Math.max(t0,Math.min(u,q));t1=Math.min(t1,Math.max(u,q))}if(t0<=t1)return false}return true};
 // Búsqueda en rejilla alrededor del enemigo; devuelve el siguiente punto visible del camino
 function ruta(de,a){const N=20,C=1.2,L=N*2+1,lleno=new Uint8Array(L*L);
-for(const[x,z,hw,hd]of walls){if(Math.abs(x-de.x)>N*C+hw||Math.abs(z-de.z)>N*C+hd)continue;for(let i=Math.ceil((x-hw-.2-de.x)/C)+N;i<=(x+hw+.2-de.x)/C+N;i++)for(let j=Math.ceil((z-hd-.2-de.z)/C)+N;j<=(z+hd+.2-de.z)/C+N;j++)if(i>=0&&j>=0&&i<L&&j<L)lleno[j*L+i]=1}
+for(const w of walls){if(menudo(w))continue;const[x,z,hw,hd]=w;if(Math.abs(x-de.x)>N*C+hw||Math.abs(z-de.z)>N*C+hd)continue;for(let i=Math.ceil((x-hw-.2-de.x)/C)+N;i<=(x+hw+.2-de.x)/C+N;i++)for(let j=Math.ceil((z-hd-.2-de.z)/C)+N;j<=(z+hd+.2-de.z)/C+N;j++)if(i>=0&&j>=0&&i<L&&j<L)lleno[j*L+i]=1}
 const lim=v=>Math.max(0,Math.min(L-1,Math.round(v/C)+N)),meta_=lim(a.z-de.z)*L+lim(a.x-de.x),ini=N*L+N,prev=new Int32Array(L*L).fill(-1),cola=[ini];prev[ini]=ini;let mejor=ini,md=1e9;
 for(let h=0;h<cola.length;h++){const c=cola[h],i=c%L,j=c/L|0,d=Math.hypot(i-meta_%L,j-(meta_/L|0));if(d<md){md=d;mejor=c}if(c==meta_)break;
 for(const[u,v]of[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){const x=i+u,z=j+v,n=z*L+x;if(x<0||z<0||x>=L||z>=L||prev[n]>=0||lleno[n]||(u&&v&&(lleno[j*L+x]||lleno[z*L+i])))continue;prev[n]=c;cola.push(n)}}
@@ -2246,7 +2247,7 @@ for(let i=0;i<a.length;i+=4){op.push(a[i+3]>110);if(op[i/4]){for(let k=0;k<3;k++
 if(borde)op.forEach((v,p)=>{if(!v&&[p%n&&p-1,p%n<n-1&&p+1,p-n,p+n].some(q=>q!==false&&op[q]))a.set([26,12,18,255],p*4)});x.putImageData(d,0,0);return c}
 window.pixIcono=(ch,color)=>cache[ch+color]||(cache[ch+color]=ampliar(ch=='🧪'?pocion():(()=>{const g=lienzo(64),x=g.getContext('2d');x.font='52px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillStyle=color||'#f4ead0';x.fillText(ch+(color?'\uFE0E':'\uFE0F'),32,35);return pixelar(g,18,true)})()));
 const RE=/([\u{1F000}-\u{1FAFF}\u2600-\u27BF\u2B00-\u2BFF])\uFE0F?/gu,urls={};
-function cambia(t){const padre=t.parentNode;if(!padre||/^(SCRIPT|STYLE|OPTION|TEXTAREA)$/.test(padre.nodeName))return;const partes=t.data.split(RE);if(partes.length<2)return;
+function cambia(t){const padre=t.parentNode;if(!padre||/^(SCRIPT|STYLE|OPTION|TEXTAREA)$/.test(padre.nodeName)||padre.className=='nota')return;const partes=t.data.split(RE);if(partes.length<2)return;
 t.replaceWith(...partes.map((v,i)=>{if(!(i%2))return v;const im=new Image();im.src=urls[v]||(urls[v]=pixIcono(v).toDataURL());im.alt='';im.style.cssText='width:1.2em;height:1.2em;vertical-align:-.2em;image-rendering:pixelated';return im}).filter(v=>v!==''))}
 function recorre(n){if(n.nodeType==3)return cambia(n);const w=document.createTreeWalker(n,4),l=[];while(w.nextNode())l.push(w.currentNode);l.forEach(cambia)}
 new MutationObserver(m=>{for(const r of m)r.type=='characterData'?cambia(r.target):r.addedNodes.forEach(recorre)}).observe(document.body,{childList:true,subtree:true,characterData:true});recorre(document.body);
@@ -2437,4 +2438,17 @@ addEventListener('pointerdown',()=>{if(ready&&activeKey&&els[activeKey].paused)e
 addEventListener('keydown',()=>{if(ready&&activeKey&&els[activeKey].paused)els[activeKey].play().catch(()=>{})},true);
 }
 </script>
-</body></html>
+<script>
+// ===== Enemigos: pasan sobre lo pequeño y se destraban =====
+{const vuela=['fatuo','bat','gargola'],paso=step;step=dt=>{paso(dt);if(NET.role=='join')return;
+for(const e of foes){if(e.boss||e.hp<=0)continue;const q=e.g.position;
+if(!vuela.includes(e.type)){const y=apoyo(q,1.5);q.y+=(y-q.y)*Math.min(1,dt*10)}
+if(e.state!='chase'||e.ice>0){e.ref=null;continue}
+const o=objetivo(q).pos,d=Math.hypot(o.x-q.x,o.z-q.z),tiro=(e.type=='arch'||e.type=='mage')&&!e.tapado;
+if(e.rodeo>0){e.rodeo-=dt;q.x+=e.rx*e.sp*dt;q.z+=e.rz*e.sp*dt;chocar(q,.4,dt);continue}
+if(d>30||d<(e.reach||2)+1||tiro){e.ref=null;continue}
+if(!e.ref){e.ref=[q.x,q.z];e.reloj=0;continue}
+if((e.reloj+=dt)<.6)continue;
+if(Math.hypot(q.x-e.ref[0],q.z-e.ref[1])<e.sp*.15){e.lado=-(e.lado||1);const nx=(o.x-q.x)/d,nz=(o.z-q.z)/d;e.rx=nz*e.lado-nx*.25;e.rz=-nx*e.lado-nz*.25;e.rodeo=.7}
+e.ref=null}}}
+</script></body></html>
